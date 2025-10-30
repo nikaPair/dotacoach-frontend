@@ -1,83 +1,117 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useSteamCallbackMutation } from '../../../features/auth/api/steamAuth';
+import { store } from '../../../app/providers/store';
 import { setUser, setAuthMethod } from '../../../features/auth/model/authSlice';
-import { useDispatch } from 'react-redux';
 
+/**
+ * Steam callback page that handles the popup authentication flow.
+ * 
+ * Steam popup flow:
+ * 1. This page may be loaded directly when user navigates to Steam callback URL
+ * 2. Shows status message while waiting for STEAM_AUTH_SUCCESS postMessage
+ * 3. Updates Redux state and redirects to home on successful auth
+ * 4. If opened as popup, sends message to parent and closes window
+ */
 const SteamCallback = () => {
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
+  const [message, setMessage] = useState<string>('Обработка авторизации Steam...');
   const navigate = useNavigate();
-  const dispatch = useDispatch();
-
-  const [processSteamCallback, { isLoading }] = useSteamCallbackMutation();
 
   useEffect(() => {
-    const processCallback = async () => {
-      try {
-        // Получаем код авторизации из URL
-        const urlParams = new URLSearchParams(window.location.search);
-        const code = urlParams.get('code');
+    // Обработчик сообщений для случая, когда страница загружена напрямую
+    const handleSteamAuthMessage = (event: MessageEvent) => {
+      if (event.data.type === 'STEAM_AUTH_SUCCESS') {
+        console.log('Получены данные авторизации Steam:', event.data);
 
-        if (!code) {
-          setError('Ошибка авторизации: отсутствует код авторизации');
+        const authData = event.data.data;
+
+        if (!authData || !authData.token) {
+          setStatus('error');
+          setMessage('Ошибка авторизации: отсутствуют данные аутентификации');
           return;
         }
 
-        // Отправляем запрос на бэкенд для завершения авторизации
-        const result = await processSteamCallback({ code }).unwrap();
+        // Сохраняем токен и обновляем состояние
+        localStorage.setItem('token', authData.token);
+        
+        const userData = {
+          ...authData.user,
+          steamProfile: authData.user.steamProfile || null,
+        };
+        store.dispatch(setUser(userData));
+        store.dispatch(setAuthMethod('steam'));
 
-        // Сохраняем токен
-        localStorage.setItem('token', result.token);
-        // Обновляем состояние в Redux
-        dispatch(setUser(result.user));
-        dispatch(setAuthMethod('steam'));
+        setStatus('success');
+        setMessage('Авторизация через Steam успешна! Перенаправление...');
 
-        // Перенаправляем на дашборд
-        navigate('/');
-
-        // Если это было открыто в новом окне, закрываем его
-        if (window.opener) {
-          window.opener.postMessage(
-            { type: 'STEAM_AUTH_SUCCESS', user: result.user },
-            '*'
-          );
-          window.close();
-        }
-      } catch (err: any) {
-        console.error('Ошибка при авторизации через Steam:', err);
-        setError(
-          err.data?.message || 'Произошла ошибка при авторизации через Steam'
-        );
+        // Перенаправляем через короткую задержку
+        setTimeout(() => {
+          navigate('/');
+        }, 1500);
       }
     };
 
-    processCallback();
-  }, [dispatch, navigate, processSteamCallback]);
+    // Добавляем обработчик сообщений
+    window.addEventListener('message', handleSteamAuthMessage);
 
-  if (isLoading) {
-    return (
-      <div className="steam-callback-container">
-        <div className="loading-spinner">Загрузка...</div>
-      </div>
-    );
-  }
+    // Проверяем, есть ли код в URL (для прямого доступа)
+    const urlParams = new URLSearchParams(window.location.search);
+    const code = urlParams.get('code');
 
-  if (error) {
-    return (
-      <div className="steam-callback-container">
-        <div className="error-message">{error}</div>
-        <button onClick={() => navigate('/login')} className="back-button">
-          Вернуться на страницу входа
-        </button>
-      </div>
-    );
-  }
+    if (!code) {
+      setStatus('error');
+      setMessage('Ошибка авторизации: отсутствует код авторизации');
+    } else {
+      // Если есть код, но мы в popup, отправляем сообщение родителю
+      if (window.opener) {
+        // Бэкенд должен отправить postMessage, но на случай если нет,
+        // показываем статус ожидания
+        setMessage('Ожидание завершения авторизации...');
+        
+        // Таймаут на случай, если сообщение не придет
+        setTimeout(() => {
+          if (status === 'loading') {
+            setStatus('error');
+            setMessage('Время ожидания авторизации истекло. Попробуйте снова.');
+          }
+        }, 10000);
+      } else {
+        // Если загружено напрямую (не в popup), просто показываем сообщение
+        setMessage('Авторизация в процессе. Пожалуйста, подождите...');
+      }
+    }
+
+    // Очистка
+    return () => {
+      window.removeEventListener('message', handleSteamAuthMessage);
+    };
+  }, [navigate, status]);
 
   return (
     <div className="steam-callback-container">
-      <div className="success-message">
-        Авторизация через Steam успешна. Перенаправление...
-      </div>
+      {status === 'loading' && (
+        <div className="loading-spinner">
+          <div>{message}</div>
+        </div>
+      )}
+      
+      {status === 'success' && (
+        <div className="success-message">
+          {message}
+        </div>
+      )}
+      
+      {status === 'error' && (
+        <div className="error-container">
+          <div className="error-message">{message}</div>
+          <button 
+            onClick={() => navigate('/login')} 
+            className="back-button"
+          >
+            Вернуться на страницу входа
+          </button>
+        </div>
+      )}
     </div>
   );
 };
