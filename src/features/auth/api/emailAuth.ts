@@ -17,6 +17,7 @@ export interface AuthResponse {
     steamId?: string;
     steamDisplayName?: string;
     steamAvatar?: string;
+    steamProfile?: string;
   };
 }
 

@@ -1,29 +1,18 @@
-import { api } from '../../../shared/api';
-import { AuthResponse } from './emailAuth';
-import { setUser, setAuthMethod } from '../model/authSlice';
 import { store } from '../../../app/providers/store';
-
-export interface SteamAuthCallbackParams {
-  code: string;
-}
-
-export const steamAuthApi = api.injectEndpoints({
-  endpoints: (builder) => ({
-    steamCallback: builder.mutation<AuthResponse, SteamAuthCallbackParams>({
-      query: (params) => ({
-        url: `auth/steam/callback?code=${params.code}`,
-        method: 'GET',
-      }),
-    }),
-  }),
-});
-
-export const { useSteamCallbackMutation } = steamAuthApi;
+import { setUser, setAuthMethod } from '../model/authSlice';
 
 // Базовый URL API
 const API_URL = 'http://localhost:5000/api';
 
-// Обработчик сообщений от окна авторизации Steam
+/**
+ * Обработчик сообщений от окна авторизации Steam.
+ * 
+ * Steam popup flow:
+ * 1. User clicks "Login with Steam" -> openSteamAuthWindow() opens popup
+ * 2. Backend serves HTML page that handles Steam OAuth flow
+ * 3. After successful auth, backend sends postMessage with STEAM_AUTH_SUCCESS
+ * 4. This handler receives the message and updates Redux/localStorage
+ */
 const handleSteamAuthMessage = (event: MessageEvent) => {
   console.log('Получено сообщение в окне:', event.data);
 
@@ -44,8 +33,12 @@ const handleSteamAuthMessage = (event: MessageEvent) => {
     // Сохраняем токен в localStorage
     localStorage.setItem('token', authData.token);
 
-    // Обновляем состояние Redux
-    store.dispatch(setUser(authData.user));
+    // Обновляем состояние Redux с поддержкой steamProfile поля
+    const userData = {
+      ...authData.user,
+      steamProfile: authData.user.steamProfile || null,
+    };
+    store.dispatch(setUser(userData));
     store.dispatch(setAuthMethod('steam'));
 
     // Удаляем обработчик сообщений после обработки
@@ -56,7 +49,15 @@ const handleSteamAuthMessage = (event: MessageEvent) => {
   }
 };
 
-// Функция для открытия окна авторизации Steam
+/**
+ * Открывает окно авторизации Steam и настраивает обработчик сообщений.
+ * 
+ * Steam popup flow:
+ * 1. Opens Steam OAuth URL in centered popup window
+ * 2. Sets up message listener for STEAM_AUTH_SUCCESS
+ * 3. Handles popup closure cleanup
+ * 4. Message handler updates Redux state with user data (including steamProfile)
+ */
 export const openSteamAuthWindow = () => {
   // Удаляем существующий обработчик, если он есть
   window.removeEventListener('message', handleSteamAuthMessage);
