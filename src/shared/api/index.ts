@@ -87,7 +87,7 @@ export const api = createApi({
 
     // Получение статистики игрока
     getPlayerStats: builder.query<PlayerStatsResponse, string>({
-      query: (/*steamId*/) => `profile/stats/${'58201406'}`,
+      query: (steamId) => `profile/stats/${steamId}`,
     }),
     
     // Получение данных о героях

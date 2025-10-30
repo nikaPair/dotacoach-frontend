@@ -1,3 +1,4 @@
+import { skipToken } from '@reduxjs/toolkit/query';
 import {
   useGetProfileQuery,
   useGetPlayerStatsQuery,
@@ -11,15 +12,13 @@ export const useProfile = () => {
     data: statsData, 
     isLoading: isStatsLoading, 
     error: statsError 
-  } = useGetPlayerStatsQuery(steamId || '', {
-    skip: !steamId,
-  });
+  } = useGetPlayerStatsQuery(steamId ?? skipToken);
 
   return {
     user: profileData?.user,
     stats: statsData?.stats,
     recentMatches: statsData?.recentMatches || [],
-    isLoading: isProfileLoading || (steamId && isStatsLoading),
+    isLoading: isProfileLoading || (!!steamId && isStatsLoading),
     isStatsLoading,
     error: profileError,
     statsError,
